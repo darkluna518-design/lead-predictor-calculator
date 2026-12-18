@@ -21,6 +21,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
+  html { background: #172031; }
   body {
     min-width: 1234px;
     min-height: 758px;
@@ -151,6 +152,7 @@
   .f-aov   { margin-top: 24px; }
 
   /* ---------- Chart ---------- */
+  .chart-wrap { position: absolute; left: 0; top: 0; width: 580px; height: 466px; }
   #chart { position: absolute; left: 0; top: 0; overflow: visible; }
   #chart text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #e5e7eb; }
   .tooltip {
@@ -229,6 +231,43 @@
   }
   .range:focus-visible .knob { box-shadow: 0 0 0 3px rgba(183,189,201,.35); }
   .slider-val { text-align: right; font-size: 13px; line-height: 16px; margin-top: 4px; color: #dfe3e9; }
+
+  /* ---------- Responsive: below the 1234px reference width the layout stacks ---------- */
+  @media (max-width: 1233px) {
+    html { height: auto; }
+    body { min-width: 0; min-height: 100vh; height: auto; display: block; padding: 20px 16px 32px; background-attachment: scroll; }
+    .app { width: auto; height: auto; max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .logo, .panel { position: relative; left: auto; top: auto; }
+    .logo { order: 0; margin-bottom: 4px; }
+    .sidebar { order: 1; width: auto; height: auto; padding: 20px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 20px 20px; }
+    .slider-panel { order: 2; width: auto; height: auto; padding: 20px 20px 16px; }
+    .chart-panel { order: 3; width: auto; height: auto; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+    .field[class*="f-"] { margin-top: 0; }
+    .control { width: 100%; }
+
+    .stats { position: static; width: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; order: -1; }
+    .stat { margin-bottom: 0; }
+    .chart-wrap { position: relative; width: 100%; height: 360px; }
+
+    .slider-row { position: static; }
+    .slider-row + .slider-row { margin-top: 16px; }
+    .range { margin-left: 8px; margin-right: 8px; }
+  }
+  @media (max-width: 759px) {
+    .stats { grid-template-columns: 1fr; gap: 12px; }
+    .stat { height: auto; padding-bottom: 16px; }
+  }
+  @media (max-width: 599px) {
+    body { padding: 16px 12px 28px; }
+    .logo { font-size: 28px; }
+    .logo-icon { width: 32px; height: 32px; }
+    .sidebar { grid-template-columns: 1fr; gap: 16px; padding: 16px; }
+    .slider-panel, .chart-panel { padding: 16px; }
+    .chart-wrap { height: 300px; }
+    .control.select select, .control.date input, .control.money input { font-size: 16px; } /* stops iOS zoom on focus */
+    .control.date .date-text { font-size: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -300,8 +339,10 @@
 
   <!-- ===== Chart + stats ===== -->
   <section class="panel chart-panel">
-    <svg id="chart" width="580" height="466"></svg>
-    <div class="tooltip" id="tooltip"></div>
+    <div class="chart-wrap" id="chartWrap">
+      <svg id="chart" width="580" height="466"></svg>
+      <div class="tooltip" id="tooltip"></div>
+    </div>
 
     <div class="stats">
       <div class="stat prospects">
@@ -433,7 +474,16 @@
 
   /* ---------- chart ---------- */
   const svg = $("chart"), tip = $("tooltip");
-  const G = { left: 51, right: 546, top: 46.7, bottom: 398.3 };
+  const wrap = $("chartWrap");
+  const DESKTOP_G = { left: 51, right: 546, top: 46.7, bottom: 398.3 };
+  const mq = window.matchMedia("(max-width: 1233px)");
+  let G = DESKTOP_G;
+  function layoutChart() {
+    if (!mq.matches) { G = DESKTOP_G; svg.setAttribute("width", 580); svg.setAttribute("height", 466); return; }
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    svg.setAttribute("width", w); svg.setAttribute("height", h);
+    G = { left: 40, right: w - 22, top: 6, bottom: h - 26 };
+  }
 
   function el(name, attrs, parent) {
     const n = document.createElementNS(SVGNS, name);
@@ -442,14 +492,15 @@
     return n;
   }
 
-  function niceStep(max) {
-    const raw = max / 7;
+  function niceStep(max, count) {
+    const raw = max / count;
     const pow = Math.pow(10, Math.floor(Math.log10(raw || 1)));
     const n = raw / pow;
     return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * pow;
   }
 
   function drawChart(m) {
+    layoutChart();
     svg.innerHTML = "";
     const n = m.months;
     const rows = [];
@@ -469,7 +520,7 @@
     const yc = i => G.top + band * (i + 0.5);
 
     const grid = el("g", { stroke: "rgba(255,255,255,0.1)", "stroke-width": 1, "shape-rendering": "crispEdges" }, svg);
-    const step = niceStep(max);
+    const step = niceStep(max, mq.matches ? Math.max(2, Math.min(7, Math.floor(W / 72))) : 7);
     const ticks = [];
     for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
     ticks.forEach(v => el("line", { x1: x(v), x2: x(v), y1: G.top - 3, y2: G.bottom + 6 }, grid));
@@ -485,13 +536,15 @@
       const hit = el("rect", { x: G.left, y: cy - band / 2, width: W, height: band, fill: "transparent" }, g);
       const show = () => {
         tip.innerHTML = `${t.month} #${r.month}<br>${t.prospects}: ${r.p}<br>${t.leads}: ${r.l}<br>${t.customers}: ${r.c}`;
-        tip.style.left = (x(r.pr) / 2 + G.left / 2 + 7) + "px";
         tip.classList.add("show");
+        const maxLeft = wrap.clientWidth - tip.offsetWidth - 2;
+        tip.style.left = Math.max(G.left + 8, Math.min(x(r.pr) / 2 + G.left / 2 + 7, maxLeft)) + "px";
         tip.style.top = (cy - tip.offsetHeight / 2) + "px";
       };
       hit.addEventListener("mouseenter", show);
       hit.addEventListener("mousemove", show);
       hit.addEventListener("mouseleave", () => tip.classList.remove("show"));
+      hit.addEventListener("touchstart", show, { passive: true });
     });
 
     const axis = el("g", { "font-size": 9 }, svg);
@@ -551,6 +604,10 @@
     document.querySelectorAll(".cur").forEach(s => s.textContent = $("currency").value);
   });
   $("language").addEventListener("change", applyLanguage);
+
+  let rt;
+  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 80); });
+  document.addEventListener("touchstart", e => { if (!svg.contains(e.target)) tip.classList.remove("show"); }, { passive: true });
 
   render();
 })();
